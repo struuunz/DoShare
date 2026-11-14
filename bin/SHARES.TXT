@@ -1,0 +1,10 @@
+; DoShare Freigaben
+; Name     Pfad          Recht (RO = nur lesen, RW = lesen+schreiben)
+TAUSCH     C:\TRANSFER   RW
+DOS        C:\DOS        RO
+
+; Optional: nur diese Netze/Rechner duerfen zugreifen (max. 4 Zeilen)
+;ALLOW     192.168.1.0/24
+
+; Optional: Zeitzone der DOS-Uhr in Stunden zu UTC (Winter +1, Sommer +2)
+TZ         +1
