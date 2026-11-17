@@ -7,6 +7,9 @@ on:
       - '.github/workflows/client.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -20,3 +23,12 @@ jobs:
         with:
           name: DoShareClient
           path: client/DoShareClient.exe
+      - name: Fertige EXE nach bin/ committen
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          cp client/DoShareClient.exe bin/DoShareClient.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bin/DoShareClient.exe
+          git diff --cached --quiet || (git commit -m "bin: DoShareClient.exe neu gebaut [skip ci]" && git push)
