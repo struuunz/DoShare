@@ -6,6 +6,7 @@ DOS-Programm, das Verzeichnisse per **NFSv3 über UDP** für moderne Rechner fre
 |---|---|
 | `bin/DSNET.COM` | Phase 1: Netzwerktest (DHCP, Ping) |
 | `bin/DOSHARE.COM` | NFS-Server als TSR (resident ca. 21 KB, 9 KB im XMS) |
+| `bin/DoShareClient.exe` | Windows-Gegenstück: Verbinden/Trennen, Zwei-Fenster-Ansicht, Kopieren per Drag & Drop |
 | `bin/SHARES.TXT` | Freigaben, muss neben DOSHARE.COM liegen |
 | `src/*.asm` | Quelltext (NASM), bauen mit `BUILD.BAT` / `build.sh` |
 
@@ -58,3 +59,12 @@ Umlaute in langen Namen werden gespeichert, im Kurznamen durch `_` ersetzt.
 - Empfangspuffer (8 x 1,5 KB) und Arbeitspuffer müssen im konventionellen/oberen Speicher liegen; mit `LH DOSHARE` belegt DoShare keinen konventionellen Speicher.
 - Programme im Protected Mode (DOS4GW-Spiele, Windows 3.x) können den Hintergrundbetrieb stören.
 - Ordner-Zeitstempel können nicht gesetzt werden (DOS-Grenze), nur Dateien.
+
+## Windows-Client (DoShareClient.exe)
+Kleines Programm für Windows 10/11 (benötigt nur das eingebaute .NET Framework 4.x und den „Client für NFS“):
+- IP des DOS-Rechners eingeben, **Freigaben** abfragen, Freigabe und Laufwerksbuchstaben wählen, **Verbinden** (ruft `mount` mit 8-KB-Blöcken auf), **Trennen** (`umount`).
+- Links der eigene PC, rechts der DOS-Rechner. Kopieren per Drag & Drop (auch aus dem Explorer hinein), mit `F5` oder den Pfeil-Schaltflächen. Eigene Kopierroutine mit Fortschritt, Geschwindigkeit und Restzeit, Dateizeiten bleiben erhalten.
+- `F2` umbenennen, `F7` neuer Ordner, `Entf` löschen, Doppelklick öffnet Ordner/Datei.
+- Einstellungen werden in `DoShareClient.ini` neben der EXE gespeichert.
+
+Selbst bauen: `client\BUILD.BAT` (nutzt den in Windows enthaltenen `csc.exe`). Bei jedem Push baut GitHub Actions die EXE automatisch neu und legt sie in `bin/` ab.
