@@ -1,0 +1,22 @@
+name: DoShare Client bauen
+
+on:
+  push:
+    paths:
+      - 'client/**'
+      - '.github/workflows/client.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kompilieren mit dem in Windows enthaltenen csc.exe (C# 5)
+        shell: cmd
+        run: |
+          C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /out:client\DoShareClient.exe client\DoShareClient.cs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DoShareClient
+          path: client/DoShareClient.exe
