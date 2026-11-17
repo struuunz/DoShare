@@ -199,6 +199,25 @@ namespace DoShare
         string current = "";
         public event FilesDroppedHandler FilesDropped;   // Quellpfade, Ziel = CurrentPath bzw. Ordner
         public string DropTarget = "";
+        public event EventHandler Activated;
+        public delegate void MenuHandler(object sender, string cmd);
+        public event MenuHandler MenuCommand;
+        ItemSorter sorter;
+        static readonly string[] headers = { "Name", "Gr\u00f6\u00dfe", "Ge\u00e4ndert" };
+
+        void OnColumnClick(object sender, ColumnClickEventArgs e)
+        {
+            if (sorter.Column == e.Column) sorter.Descending = !sorter.Descending;
+            else { sorter.Column = e.Column; sorter.Descending = e.Column != 0; }
+            Lv.Sort();
+            UpdateHeaders();
+        }
+
+        void UpdateHeaders()
+        {
+            for (int i = 0; i < Lv.Columns.Count; i++)
+                Lv.Columns[i].Text = headers[i] + (i == sorter.Column ? (sorter.Descending ? " \u25BC" : " \u25B2") : "");
+        }
 
         public string CurrentPath { get { return current; } }
 
@@ -238,6 +257,12 @@ namespace DoShare
             Lv.Columns.Add("Name", 230);
             Lv.Columns.Add("Gr\u00f6\u00dfe", 90, HorizontalAlignment.Right);
             Lv.Columns.Add("Ge\u00e4ndert", 120);
+            sorter = new ItemSorter();
+            Lv.ListViewItemSorter = sorter;
+            Lv.ColumnClick += OnColumnClick;
+            Lv.Enter += delegate { if (Activated != null) Activated(this, EventArgs.Empty); };
+            Lv.MouseDown += delegate { if (Activated != null) Activated(this, EventArgs.Empty); };
+            UpdateHeaders();
             Lv.DoubleClick += delegate { OpenSelected(); };
             Lv.KeyDown += OnKey;
             Lv.ItemDrag += OnItemDrag;
@@ -250,6 +275,14 @@ namespace DoShare
                 if (Lv.Items[e.Item].Tag == null) e.CancelEdit = true;   // ".." nicht umbenennen
                 else Editing = true;
             };
+
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Items.Add("Neuer Ordner\tF7", null, delegate { if (MenuCommand != null) MenuCommand(this, "mkdir"); });
+            menu.Items.Add("Umbenennen\tF2", null, delegate { if (MenuCommand != null) MenuCommand(this, "rename"); });
+            menu.Items.Add("L\u00f6schen\tEntf", null, delegate { if (MenuCommand != null) MenuCommand(this, "delete"); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Aktualisieren", null, delegate { Refresh2(); });
+            Lv.ContextMenuStrip = menu;
 
             Controls.Add(Lv);
             Controls.Add(bar);
@@ -281,8 +314,8 @@ namespace DoShare
                 if (di.Parent != null)
                 {
                     ListViewItem up = new ListViewItem("..");
-                    up.SubItems.Add("");
-                    up.SubItems.Add("");
+                    up.SubItems.Add("").Tag = -2L;
+                    up.SubItems.Add("").Tag = DateTime.MinValue;
                     Lv.Items.Add(up);
                 }
                 foreach (FileSystemInfo fi in entries)
@@ -290,12 +323,13 @@ namespace DoShare
                     if ((fi.Attributes & FileAttributes.Hidden) != 0 && (fi.Attributes & FileAttributes.System) != 0) continue;
                     bool dir = fi is DirectoryInfo;
                     ListViewItem it = new ListViewItem(dir ? "[" + fi.Name + "]" : fi.Name);
-                    it.SubItems.Add(dir ? "<Ordner>" : FormatSize(((FileInfo)fi).Length));
-                    it.SubItems.Add(fi.LastWriteTime.ToString("dd.MM.yyyy HH:mm"));
+                    it.SubItems.Add(dir ? "<Ordner>" : FormatSize(((FileInfo)fi).Length)).Tag = dir ? -1L : ((FileInfo)fi).Length;
+                    it.SubItems.Add(fi.LastWriteTime.ToString("dd.MM.yyyy HH:mm")).Tag = fi.LastWriteTime;
                     it.Tag = fi.FullName;
                     if (dir) it.ForeColor = Color.DarkBlue;
                     Lv.Items.Add(it);
                 }
+                Lv.Sort();
                 Lv.EndUpdate();
                 current = path;
                 PathBox.Text = path;
@@ -412,6 +446,28 @@ namespace DoShare
                 MessageBox.Show(this, "Umbenennen fehlgeschlagen:\n" + ex.Message, "DoShare");
             }
             BeginInvoke(new MethodInvoker(Refresh2));
+        }
+    }
+
+    // Sortierung: ".." oben, Ordner vor Dateien, dann nach gewaehlter Spalte
+    class ItemSorter : System.Collections.IComparer
+    {
+        public int Column = 0;
+        public bool Descending = false;
+
+        public int Compare(object x, object y)
+        {
+            ListViewItem a = (ListViewItem)x, b = (ListViewItem)y;
+            if (a.Tag == null) return -1;
+            if (b.Tag == null) return 1;
+            long sa = (long)a.SubItems[1].Tag, sb = (long)b.SubItems[1].Tag;
+            bool da = sa < 0, db = sb < 0;
+            if (da != db) return da ? -1 : 1;
+            int r = 0;
+            if (Column == 1 && !da) r = sa.CompareTo(sb);
+            else if (Column == 2) r = ((DateTime)a.SubItems[2].Tag).CompareTo((DateTime)b.SubItems[2].Tag);
+            if (r == 0) r = string.Compare(a.Text.Trim('[', ']'), b.Text.Trim('[', ']'), StringComparison.CurrentCultureIgnoreCase);
+            return Descending ? -r : r;
         }
     }
 
@@ -619,6 +675,10 @@ namespace DoShare
             remotePane.Dock = DockStyle.Fill;
             split.Panel1.Controls.Add(localPane);
             split.Panel2.Controls.Add(remotePane);
+            localPane.Activated += delegate { SetActive(localPane); };
+            remotePane.Activated += delegate { SetActive(remotePane); };
+            localPane.MenuCommand += OnMenu;
+            remotePane.MenuCommand += OnMenu;
             localPane.FilesDropped += delegate(object s, string[] f) { StartCopy(f, localPane.DropTarget, localPane); };
             remotePane.FilesDropped += delegate(object s, string[] f) { StartCopy(f, remotePane.DropTarget, remotePane); };
 
@@ -688,10 +748,29 @@ namespace DoShare
             return b;
         }
 
+        FilePane activePane;
+
         FilePane ActivePane()
         {
-            if (remotePane.Lv.Focused || remotePane.ContainsFocus) return remotePane;
-            return localPane;
+            if (remotePane.ContainsFocus) return remotePane;
+            if (localPane.ContainsFocus) return localPane;
+            return activePane != null ? activePane : localPane;
+        }
+
+        void SetActive(FilePane p)
+        {
+            activePane = p;
+            localPane.Title.ForeColor = p == localPane ? SystemColors.HotTrack : SystemColors.ControlText;
+            remotePane.Title.ForeColor = p == remotePane ? SystemColors.HotTrack : SystemColors.ControlText;
+        }
+
+        void OnMenu(object sender, string cmd)
+        {
+            FilePane p = (FilePane)sender;
+            SetActive(p);
+            if (cmd == "mkdir") NewFolder(p);
+            else if (cmd == "rename") RenameSelected(p);
+            else if (cmd == "delete") DeleteSelected(p);
         }
 
         void OnKey(object sender, KeyEventArgs e)
@@ -969,7 +1048,11 @@ namespace DoShare
 
         void NewFolder(FilePane pane)
         {
-            if (pane.CurrentPath.Length == 0) return;
+            if (pane.CurrentPath.Length == 0)
+            {
+                MessageBox.Show(this, "Bitte zuerst mit dem DOS-Rechner verbinden.", "DoShare");
+                return;
+            }
             string name = InputDialog.Ask(this, "Neuer Ordner", "Name des neuen Ordners:", "Neuer Ordner");
             if (string.IsNullOrEmpty(name)) return;
             try { Directory.CreateDirectory(Path.Combine(pane.CurrentPath, name)); }
