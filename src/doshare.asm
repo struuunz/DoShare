@@ -3064,15 +3064,49 @@ put_fattr:
         call put0
         mov eax,[a_fileid]
         call put32
-        mov ax,[a_date]
+        cmp byte [a_type],2     ; Ordner: DOS aendert das Ordnerdatum nie,
+        jne .ft                 ; daher aktuelle Zeit melden -> Windows
+        call dos_now            ; liest den Ordnerinhalt jedes Mal neu
+        jmp .fu
+.ft:    mov ax,[a_date]
         mov dx,[a_time]
-        call dos2unix
+.fu:    call dos2unix
         mov [t4],eax
         mov cx,3
 .t:     mov eax,[t4]
         call put32
         call put0
         loop .t
+        ret
+
+; aktuelle DOS-Zeit -> AX = Datum, DX = Zeit
+dos_now:
+        push bx
+        push cx
+        mov ah,2Ah
+        int 21h
+        sub cx,1980
+        shl cx,9
+        movzx bx,dh
+        shl bx,5
+        or cx,bx
+        movzx bx,dl
+        or cx,bx
+        push cx
+        mov ah,2Ch
+        int 21h
+        movzx ax,ch
+        shl ax,11
+        movzx bx,cl
+        shl bx,5
+        or ax,bx
+        movzx bx,dh
+        shr bx,1
+        or ax,bx
+        mov dx,ax
+        pop ax
+        pop cx
+        pop bx
         ret
 
 ; BX = Handle -> post_op... opaque

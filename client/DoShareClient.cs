@@ -324,7 +324,7 @@ namespace DoShare
                     bool dir = fi is DirectoryInfo;
                     ListViewItem it = new ListViewItem(dir ? "[" + fi.Name + "]" : fi.Name);
                     it.SubItems.Add(dir ? "<Ordner>" : FormatSize(((FileInfo)fi).Length)).Tag = dir ? -1L : ((FileInfo)fi).Length;
-                    it.SubItems.Add(fi.LastWriteTime.ToString("dd.MM.yyyy HH:mm")).Tag = fi.LastWriteTime;
+                    it.SubItems.Add(dir ? "" : fi.LastWriteTime.ToString("dd.MM.yyyy HH:mm")).Tag = dir ? DateTime.MinValue : fi.LastWriteTime;
                     it.Tag = fi.FullName;
                     if (dir) it.ForeColor = Color.DarkBlue;
                     Lv.Items.Add(it);
@@ -332,6 +332,7 @@ namespace DoShare
                 Lv.Sort();
                 Lv.EndUpdate();
                 current = path;
+                try { lastSig = Signature(path); } catch (Exception) { lastSig = ""; }
                 PathBox.Text = path;
             }
             catch (Exception ex)
@@ -344,6 +345,43 @@ namespace DoShare
         public void Refresh2()
         {
             if (current.Length > 0) Navigate(current);
+        }
+
+        string lastSig = "";
+
+        static string Signature(string path)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (FileSystemInfo fi in new DirectoryInfo(path).GetFileSystemInfos())
+            {
+                sb.Append(fi.Name).Append('|');
+                FileInfo f = fi as FileInfo;
+                if (f != null) sb.Append(f.Length).Append('|').Append(f.LastWriteTime.Ticks);
+                sb.Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        // Nur neu aufbauen, wenn sich der Ordnerinhalt geaendert hat; Auswahl bleibt erhalten
+        public void SoftRefresh()
+        {
+            if (current.Length == 0 || Editing) return;
+            string sig;
+            try { sig = Signature(current); }
+            catch (Exception) { return; }
+            if (sig == lastSig) return;
+            List<string> sel = new List<string>(SelectedPaths());
+            string focused = Lv.FocusedItem != null ? Lv.FocusedItem.Tag as string : null;
+            int top = Lv.TopItem != null ? Lv.TopItem.Index : 0;
+            Navigate(current);
+            foreach (ListViewItem it in Lv.Items)
+            {
+                string t = it.Tag as string;
+                if (t == null) continue;
+                if (sel.Contains(t)) it.Selected = true;
+                if (t == focused) it.Focused = true;
+            }
+            if (top > 0 && top < Lv.Items.Count) { try { Lv.TopItem = Lv.Items[top]; } catch (Exception) { } }
         }
 
         public void GoUp()
@@ -709,6 +747,16 @@ namespace DoShare
             progressTimer = new System.Windows.Forms.Timer();
             progressTimer.Interval = 250;
             progressTimer.Tick += delegate { UpdateProgress(); };
+            System.Windows.Forms.Timer autoRefresh = new System.Windows.Forms.Timer();
+            autoRefresh.Interval = 3000;
+            autoRefresh.Tick += delegate
+            {
+                if (job != null || Control.MouseButtons != MouseButtons.None || WindowState == FormWindowState.Minimized) return;
+                if (mountedDrive.Length > 0) remotePane.SoftRefresh();
+                localPane.SoftRefresh();
+            };
+            autoRefresh.Start();
+            Activated += delegate { if (job == null && mountedDrive.Length > 0) remotePane.SoftRefresh(); };
 
             Controls.Add(split);
             Controls.Add(progressPanel);
