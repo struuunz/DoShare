@@ -21,7 +21,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("DoShare Client")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 namespace DoShare
 {
@@ -809,7 +809,7 @@ namespace DoShare
         public MainForm()
         {
             settings = Settings.Load();
-            Text = "DoShare Client";
+            Text = "DoShare Client 1.2";
             Size = new Size(1000, 640);
             MinimumSize = new Size(700, 400);
             StartPosition = FormStartPosition.CenterScreen;
@@ -847,13 +847,19 @@ namespace DoShare
             FillDrives();
             top.Controls.Add(driveBox);
 
+            // --- zweite Zeile: Optionen
+            FlowLayoutPanel opts = new FlowLayoutPanel();
+            opts.Dock = DockStyle.Top;
+            opts.Height = 30;
+            opts.Padding = new Padding(4, 2, 4, 0);
+            opts.WrapContents = false;
             ToolTip tip = new ToolTip();
-            top.Controls.Add(MakeLabel("Bl\u00f6cke KB  Lesen:"));
+            opts.Controls.Add(MakeLabel("Blockgr\u00f6\u00dfe (KB)  Lesen:"));
             rBox = MakeSizeBox(settings.Rsize);
-            top.Controls.Add(rBox);
-            top.Controls.Add(MakeLabel("Schreiben:"));
+            opts.Controls.Add(rBox);
+            opts.Controls.Add(MakeLabel("Schreiben:"));
             wBox = MakeSizeBox(settings.Wsize);
-            top.Controls.Add(wBox);
+            opts.Controls.Add(wBox);
             string t = "Blockgr\u00f6\u00dfe f\u00fcr NFS (rsize/wsize). DoShare kann bis 8 KB.\n" +
                 "Ohne XMS-Treiber auf dem DOS-Rechner nur 1 KB beim Schreiben.\n" +
                 "Wird beim n\u00e4chsten Verbinden \u00fcbernommen.";
@@ -870,8 +876,8 @@ namespace DoShare
             unmountCheck.Text = "Beim Beenden trennen";
             unmountCheck.AutoSize = true;
             unmountCheck.Checked = settings.UnmountOnExit;
-            unmountCheck.Margin = new Padding(10, 5, 0, 0);
-            top.Controls.Add(unmountCheck);
+            unmountCheck.Margin = new Padding(20, 5, 0, 0);
+            opts.Controls.Add(unmountCheck);
 
             statusLabel = MakeLabel("");
             statusLabel.ForeColor = Color.DimGray;
@@ -946,6 +952,7 @@ namespace DoShare
             Controls.Add(split);
             Controls.Add(progressPanel);
             Controls.Add(tools);
+            Controls.Add(opts);
             Controls.Add(top);
 
             Load += delegate
@@ -967,7 +974,8 @@ namespace DoShare
         {
             ComboBox c = new ComboBox();
             c.DropDownStyle = ComboBoxStyle.DropDownList;
-            c.Width = 42;
+            c.Width = 48;
+            c.Margin = new Padding(2, 2, 6, 0);
             c.Items.AddRange(new object[] { "1", "2", "4", "8" });
             int i = c.Items.IndexOf(value.ToString());
             c.SelectedIndex = i >= 0 ? i : 3;
