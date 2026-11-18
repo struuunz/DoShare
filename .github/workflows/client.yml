@@ -18,7 +18,7 @@ jobs:
       - name: Kompilieren mit dem in Windows enthaltenen csc.exe (C# 5)
         shell: cmd
         run: |
-          C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /out:client\DoShareClient.exe client\DoShareClient.cs
+          C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /out:client\DoShareClient.exe client\DoShareClient.cs
       - uses: actions/upload-artifact@v4
         with:
           name: DoShareClient

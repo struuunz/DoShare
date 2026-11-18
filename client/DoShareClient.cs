@@ -1,9 +1,10 @@
 // DoShare Client - Windows-Gegenstueck zu DOSHARE.COM
 // Verbinden/Trennen per NFS-Client (mount/umount), Zwei-Fenster-Ansicht,
-// Kopieren per Drag & Drop mit eigener, schneller Kopierroutine.
+// Kopieren per Drag & Drop mit eigener, schneller Kopierroutine, ZIP-Archive lesen.
 //
 // Bauen (ohne Visual Studio, Compiler ist in Windows enthalten):
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe
+//      /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll
 //      /out:DoShareClient.exe DoShareClient.cs
 // Sprachstand: C# 5 (damit der in Windows enthaltene csc.exe reicht).
 
@@ -12,6 +13,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -19,7 +21,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("DoShare Client")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace DoShare
 {
@@ -143,6 +145,7 @@ namespace DoShare
         public string Drive = "Z:";
         public string LocalPath = "";
         public bool UnmountOnExit = true;
+        public int Rsize = 8, Wsize = 8;   // KB
 
         static string FileName
         {
@@ -166,6 +169,8 @@ namespace DoShare
                     else if (k == "drive") s.Drive = v;
                     else if (k == "local") s.LocalPath = v;
                     else if (k == "unmountonexit") s.UnmountOnExit = v == "1";
+                    else if (k == "rsize") int.TryParse(v, out s.Rsize);
+                    else if (k == "wsize") int.TryParse(v, out s.Wsize);
                 }
             }
             catch (Exception) { }
@@ -178,7 +183,8 @@ namespace DoShare
             {
                 File.WriteAllLines(FileName, new string[] {
                     "ip=" + Ip, "share=" + Share, "drive=" + Drive,
-                    "local=" + LocalPath, "unmountonexit=" + (UnmountOnExit ? "1" : "0") });
+                    "local=" + LocalPath, "unmountonexit=" + (UnmountOnExit ? "1" : "0"),
+                    "rsize=" + Rsize, "wsize=" + Wsize });
             }
             catch (Exception) { }
         }
@@ -199,6 +205,10 @@ namespace DoShare
         string current = "";
         public event FilesDroppedHandler FilesDropped;   // Quellpfade, Ziel = CurrentPath bzw. Ordner
         public string DropTarget = "";
+        public string ZipPath;           // != null: Fenster zeigt den Inhalt eines ZIP-Archivs
+        public string ZipDir = "";       // Unterordner im Archiv ("" oder "ordner/")
+        public bool InZip { get { return ZipPath != null; } }
+        public string DropZipPath, DropZipBase;
         public event EventHandler Activated;
         public delegate void MenuHandler(object sender, string cmd);
         public event MenuHandler MenuCommand;
@@ -272,7 +282,7 @@ namespace DoShare
             Lv.AfterLabelEdit += OnAfterLabelEdit;
             Lv.BeforeLabelEdit += delegate(object s, LabelEditEventArgs e)
             {
-                if (Lv.Items[e.Item].Tag == null) e.CancelEdit = true;   // ".." nicht umbenennen
+                if (Lv.Items[e.Item].Tag == null || InZip) e.CancelEdit = true;   // ".." / ZIP nicht umbenennen
                 else Editing = true;
             };
 
@@ -301,6 +311,15 @@ namespace DoShare
             try
             {
                 path = Path.GetFullPath(path);
+                if (File.Exists(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnterZip(path, "");
+                    return;
+                }
+                DirectoryInfo test = new DirectoryInfo(path);
+                if (!test.Exists) throw new DirectoryNotFoundException(path);
+                ZipPath = null;
+                ZipDir = "";
                 DirectoryInfo di = new DirectoryInfo(path);
                 List<FileSystemInfo> entries = new List<FileSystemInfo>(di.GetFileSystemInfos());
                 entries.Sort(delegate(FileSystemInfo a, FileSystemInfo b)
@@ -344,7 +363,66 @@ namespace DoShare
 
         public void Refresh2()
         {
-            if (current.Length > 0) Navigate(current);
+            if (InZip) EnterZip(ZipPath, ZipDir);
+            else if (current.Length > 0) Navigate(current);
+        }
+
+        static ListViewItem MakeItem(string text, bool dir, long size, DateTime time, string tag)
+        {
+            ListViewItem it = new ListViewItem(dir ? "[" + text + "]" : text);
+            it.SubItems.Add(dir ? "<Ordner>" : FormatSize(size)).Tag = dir ? -1L : size;
+            it.SubItems.Add(dir ? "" : time.ToString("dd.MM.yyyy HH:mm")).Tag = dir ? DateTime.MinValue : time;
+            it.Tag = tag;
+            if (dir) it.ForeColor = Color.DarkBlue;
+            return it;
+        }
+
+        // Inhalt eines ZIP-Archivs anzeigen (nur lesend)
+        public void EnterZip(string zip, string dir)
+        {
+            try
+            {
+                List<ListViewItem> items = new List<ListViewItem>();
+                Dictionary<string, bool> dirs = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                using (ZipArchive za = ZipFile.OpenRead(zip))
+                {
+                    foreach (ZipArchiveEntry en in za.Entries)
+                    {
+                        string name = en.FullName.Replace('\\', '/');
+                        if (!name.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) continue;
+                        string rest = name.Substring(dir.Length);
+                        if (rest.Length == 0) continue;
+                        int i = rest.IndexOf('/');
+                        if (i >= 0)
+                        {
+                            string d = rest.Substring(0, i);
+                            if (d.Length == 0 || dirs.ContainsKey(d)) continue;
+                            dirs[d] = true;
+                            items.Add(MakeItem(d, true, 0, DateTime.MinValue, "zip:" + dir + d + "/"));
+                        }
+                        else items.Add(MakeItem(rest, false, en.Length, en.LastWriteTime.DateTime, "zip:" + en.FullName));
+                    }
+                }
+                Lv.BeginUpdate();
+                Lv.Items.Clear();
+                ListViewItem up = new ListViewItem("..");
+                up.SubItems.Add("").Tag = -2L;
+                up.SubItems.Add("").Tag = DateTime.MinValue;
+                Lv.Items.Add(up);
+                Lv.Items.AddRange(items.ToArray());
+                Lv.Sort();
+                Lv.EndUpdate();
+                ZipPath = zip;
+                ZipDir = dir;
+                current = zip + (dir.Length > 0 ? "\\" + dir.TrimEnd('/').Replace('/', '\\') : "");
+                PathBox.Text = current + "   [ZIP, nur lesen]";
+                lastSig = "";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "ZIP-Archiv kann nicht ge\u00f6ffnet werden:\n" + ex.Message, "DoShare",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         string lastSig = "";
@@ -365,7 +443,7 @@ namespace DoShare
         // Nur neu aufbauen, wenn sich der Ordnerinhalt geaendert hat; Auswahl bleibt erhalten
         public void SoftRefresh()
         {
-            if (current.Length == 0 || Editing) return;
+            if (current.Length == 0 || Editing || InZip) return;
             string sig;
             try { sig = Signature(current); }
             catch (Exception) { return; }
@@ -387,6 +465,14 @@ namespace DoShare
         public void GoUp()
         {
             if (current.Length == 0) return;
+            if (InZip)
+            {
+                if (ZipDir.Length == 0) { Navigate(Path.GetDirectoryName(ZipPath)); return; }
+                string d = ZipDir.TrimEnd('/');
+                int i = d.LastIndexOf('/');
+                EnterZip(ZipPath, i >= 0 ? d.Substring(0, i + 1) : "");
+                return;
+            }
             DirectoryInfo p = Directory.GetParent(current);
             if (p != null) Navigate(p.FullName);
         }
@@ -413,7 +499,27 @@ namespace DoShare
             ListViewItem it = Lv.SelectedItems[0];
             if (it.Tag == null) { GoUp(); return; }
             string p = (string)it.Tag;
+            if (InZip)
+            {
+                string en = p.Substring(4);
+                if (en.EndsWith("/")) { EnterZip(ZipPath, en); return; }
+                try   // Datei aus dem Archiv in einen Temp-Ordner entpacken und oeffnen
+                {
+                    string tmp = Path.Combine(Path.GetTempPath(), "DoShareZip");
+                    Directory.CreateDirectory(tmp);
+                    string f = Path.Combine(tmp, Path.GetFileName(en.Replace('/', '\\')));
+                    using (ZipArchive za = ZipFile.OpenRead(ZipPath))
+                    {
+                        ZipArchiveEntry e = za.GetEntry(en);
+                        if (e != null) e.ExtractToFile(f, true);
+                    }
+                    Process.Start(f);
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "DoShare"); }
+                return;
+            }
             if (Directory.Exists(p)) Navigate(p);
+            else if (p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) EnterZip(p, "");
             else
             {
                 try { Process.Start(p); }
@@ -434,6 +540,14 @@ namespace DoShare
         {
             string[] paths = SelectedPaths();
             if (paths.Length == 0) return;
+            if (InZip)
+            {
+                DataObject z = new DataObject();
+                z.SetData("DoShareZip", paths);
+                z.SetData("DoShareZipInfo", ZipPath + "|" + ZipDir);
+                Lv.DoDragDrop(z, DragDropEffects.Copy);
+                return;
+            }
             DataObject d = new DataObject(DataFormats.FileDrop, paths);
             d.SetData("DoShareSource", current);
             Lv.DoDragDrop(d, DragDropEffects.Copy);
@@ -450,7 +564,9 @@ namespace DoShare
         void OnDragOver(object sender, DragEventArgs e)
         {
             e.Effect = DragDropEffects.None;
-            if (current.Length == 0 || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            if (current.Length == 0 || InZip) return;
+            if (e.Data.GetDataPresent("DoShareZip")) { e.Effect = DragDropEffects.Copy; return; }
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             string target = TargetFor(e);
             string src = e.Data.GetData("DoShareSource") as string;
             if (src != null && string.Equals(src, target, StringComparison.OrdinalIgnoreCase)) return;
@@ -459,7 +575,19 @@ namespace DoShare
 
         void OnDragDrop(object sender, DragEventArgs e)
         {
-            string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            DropZipPath = null;
+            DropZipBase = "";
+            string[] files;
+            if (e.Data.GetDataPresent("DoShareZip"))
+            {
+                files = e.Data.GetData("DoShareZip") as string[];
+                string info = e.Data.GetData("DoShareZipInfo") as string;
+                if (info == null) return;
+                int i = info.LastIndexOf('|');
+                DropZipPath = info.Substring(0, i);
+                DropZipBase = info.Substring(i + 1);
+            }
+            else files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (files == null || files.Length == 0) return;
             DropTarget = TargetFor(e);
             if (FilesDropped != null) FilesDropped(this, files);
@@ -516,6 +644,7 @@ namespace DoShare
     {
         public string[] Sources;
         public string Target;
+        public string ZipPath, ZipBase = "";   // Quelle ist ein ZIP-Archiv
         public volatile bool Cancel;
         public long TotalBytes, DoneBytes;
         public int TotalFiles, DoneFiles;
@@ -523,7 +652,7 @@ namespace DoShare
         public string Error;
         public Stopwatch Watch = new Stopwatch();
 
-        class Item { public string Src, Dst; public long Size; public bool IsDir; public DateTime Time; }
+        class Item { public string Src, Dst, Entry; public long Size; public bool IsDir; public DateTime Time; }
         List<Item> items = new List<Item>();
 
         public Func<string, DialogResult> AskOverwrite;   // vom UI-Thread beantwortet
@@ -555,12 +684,49 @@ namespace DoShare
             }
         }
 
+        // Eintraege aus dem Archiv sammeln; Pfade relativ zum angezeigten ZIP-Ordner
+        void CollectZip(ZipArchive za)
+        {
+            foreach (string tag in Sources)
+            {
+                string sel = tag.Substring(4);
+                foreach (ZipArchiveEntry en in za.Entries)
+                {
+                    string name = en.FullName.Replace('\\', '/');
+                    bool match = sel.EndsWith("/") ? name.StartsWith(sel, StringComparison.OrdinalIgnoreCase)
+                                                   : string.Equals(name, sel, StringComparison.OrdinalIgnoreCase);
+                    if (!match || !name.StartsWith(ZipBase, StringComparison.OrdinalIgnoreCase)) continue;
+                    string rel = name.Substring(ZipBase.Length);
+                    if (rel.Length == 0 || ("/" + rel + "/").Contains("/../")) continue;   // Schutz vor "../"
+                    Item it = new Item();
+                    it.Dst = Path.Combine(Target, rel.TrimEnd('/').Replace('/', '\\'));
+                    it.Src = name;
+                    it.Time = en.LastWriteTime.DateTime;
+                    if (name.EndsWith("/")) it.IsDir = true;
+                    else
+                    {
+                        it.Entry = en.FullName;
+                        it.Size = en.Length;
+                        TotalBytes += en.Length;
+                        TotalFiles++;
+                    }
+                    items.Add(it);
+                }
+            }
+        }
+
         public void Run()
         {
+            ZipArchive za = null;
             try
             {
                 CurrentFile = "Dateien werden gez\u00e4hlt ...";
-                foreach (string s in Sources)
+                if (ZipPath != null)
+                {
+                    za = ZipFile.OpenRead(ZipPath);
+                    CollectZip(za);
+                }
+                else foreach (string s in Sources)
                 {
                     string full = Path.GetFullPath(s).TrimEnd('\\');
                     string tgt = Path.GetFullPath(Target).TrimEnd('\\');
@@ -588,7 +754,9 @@ namespace DoShare
                         }
                         File.SetAttributes(it.Dst, FileAttributes.Normal);
                     }
-                    using (FileStream fin = new FileStream(it.Src, FileMode.Open, FileAccess.Read, FileShare.Read, buf.Length))
+                    if (it.Entry != null) Directory.CreateDirectory(Path.GetDirectoryName(it.Dst));
+                    using (Stream fin = it.Entry != null ? za.GetEntry(it.Entry).Open()
+                        : new FileStream(it.Src, FileMode.Open, FileAccess.Read, FileShare.Read, buf.Length))
                     using (FileStream fout = new FileStream(it.Dst, FileMode.Create, FileAccess.Write, FileShare.None, buf.Length))
                     {
                         int n;
@@ -608,6 +776,10 @@ namespace DoShare
             {
                 Error = ex.Message + (CurrentFile.Length > 0 ? "\n(" + CurrentFile + ")" : "");
             }
+            finally
+            {
+                if (za != null) za.Dispose();
+            }
             Watch.Stop();
         }
     }
@@ -619,7 +791,7 @@ namespace DoShare
     {
         Settings settings;
         TextBox ipBox;
-        ComboBox shareBox, driveBox;
+        ComboBox shareBox, driveBox, rBox, wBox;
         Button listButton, connectButton;
         CheckBox unmountCheck;
         Label statusLabel;
@@ -675,6 +847,19 @@ namespace DoShare
             FillDrives();
             top.Controls.Add(driveBox);
 
+            ToolTip tip = new ToolTip();
+            top.Controls.Add(MakeLabel("Bl\u00f6cke KB  Lesen:"));
+            rBox = MakeSizeBox(settings.Rsize);
+            top.Controls.Add(rBox);
+            top.Controls.Add(MakeLabel("Schreiben:"));
+            wBox = MakeSizeBox(settings.Wsize);
+            top.Controls.Add(wBox);
+            string t = "Blockgr\u00f6\u00dfe f\u00fcr NFS (rsize/wsize). DoShare kann bis 8 KB.\n" +
+                "Ohne XMS-Treiber auf dem DOS-Rechner nur 1 KB beim Schreiben.\n" +
+                "Wird beim n\u00e4chsten Verbinden \u00fcbernommen.";
+            tip.SetToolTip(rBox, t);
+            tip.SetToolTip(wBox, t);
+
             connectButton = new Button();
             connectButton.Text = "Verbinden";
             connectButton.AutoSize = true;
@@ -717,8 +902,8 @@ namespace DoShare
             remotePane.Activated += delegate { SetActive(remotePane); };
             localPane.MenuCommand += OnMenu;
             remotePane.MenuCommand += OnMenu;
-            localPane.FilesDropped += delegate(object s, string[] f) { StartCopy(f, localPane.DropTarget, localPane); };
-            remotePane.FilesDropped += delegate(object s, string[] f) { StartCopy(f, remotePane.DropTarget, remotePane); };
+            localPane.FilesDropped += delegate(object s, string[] f) { StartCopy(f, localPane.DropTarget, localPane, localPane.DropZipPath, localPane.DropZipBase); };
+            remotePane.FilesDropped += delegate(object s, string[] f) { StartCopy(f, remotePane.DropTarget, remotePane, remotePane.DropZipPath, remotePane.DropZipBase); };
 
             // --- Fortschritt
             progressPanel = new Panel();
@@ -776,6 +961,17 @@ namespace DoShare
             };
             FormClosing += OnClosing;
             KeyDown += OnKey;
+        }
+
+        static ComboBox MakeSizeBox(int value)
+        {
+            ComboBox c = new ComboBox();
+            c.DropDownStyle = ComboBoxStyle.DropDownList;
+            c.Width = 42;
+            c.Items.AddRange(new object[] { "1", "2", "4", "8" });
+            int i = c.Items.IndexOf(value.ToString());
+            c.SelectedIndex = i >= 0 ? i : 3;
+            return c;
         }
 
         static Label MakeLabel(string text)
@@ -949,7 +1145,8 @@ namespace DoShare
             SetStatus("Verbinde ...");
             Cursor = Cursors.WaitCursor;
             string output;
-            int rc = RunTool("mount.exe", "-o anon,nolock,rsize=8,wsize=8 \\\\" + ip + "\\" + share + " " + drive, out output);
+            int rsize = int.Parse(rBox.Text), wsize = int.Parse(wBox.Text);
+            int rc = RunTool("mount.exe", "-o anon,nolock,rsize=" + rsize + ",wsize=" + wsize + " \\\\" + ip + "\\" + share + " " + drive, out output);
             Cursor = Cursors.Default;
             if (rc != 0 || !Directory.Exists(drive + "\\"))
             {
@@ -962,6 +1159,8 @@ namespace DoShare
             settings.Ip = ip;
             settings.Share = share;
             settings.Drive = drive;
+            settings.Rsize = rsize;
+            settings.Wsize = wsize;
             settings.Save();
             SetConnected(drive);
         }
@@ -970,7 +1169,7 @@ namespace DoShare
         {
             mountedDrive = drive;
             connectButton.Text = "Trennen";
-            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = false;
+            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = rBox.Enabled = wBox.Enabled = false;
             if (ipBox.Text.Length == 0) ipBox.Text = settings.Ip;
             if (shareBox.Text.Length == 0) shareBox.Text = settings.Share;
             remotePane.Title.Text = "DOS-Rechner  \\\\" + settings.Ip + "\\" + settings.Share + "  (" + drive + ")";
@@ -987,7 +1186,7 @@ namespace DoShare
             Cursor = Cursors.Default;
             mountedDrive = "";
             connectButton.Text = "Verbinden";
-            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = true;
+            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = rBox.Enabled = wBox.Enabled = true;
             remotePane.Title.Text = "DOS-Rechner (nicht verbunden)";
             remotePane.Clear();
             FillDrives();
@@ -1018,18 +1217,26 @@ namespace DoShare
         void CopySelected(FilePane from, FilePane to)
         {
             if (to.CurrentPath.Length == 0) { MessageBox.Show(this, "Bitte zuerst verbinden.", "DoShare"); return; }
+            if (to.InZip) { ZipReadOnly(); return; }
             string[] p = from.SelectedPaths();
             if (p.Length == 0) return;
-            StartCopy(p, to.CurrentPath, to);
+            StartCopy(p, to.CurrentPath, to, from.InZip ? from.ZipPath : null, from.ZipDir);
         }
 
-        void StartCopy(string[] sources, string target, FilePane targetPane)
+        void ZipReadOnly()
+        {
+            MessageBox.Show(this, "ZIP-Archive k\u00f6nnen hier nur ge\u00f6ffnet und daraus kopiert werden.", "DoShare");
+        }
+
+        void StartCopy(string[] sources, string target, FilePane targetPane, string zipPath, string zipBase)
         {
             if (job != null) { MessageBox.Show(this, "Es l\u00e4uft bereits ein Kopiervorgang.", "DoShare"); return; }
             if (string.IsNullOrEmpty(target)) return;
             job = new CopyJob();
             job.Sources = sources;
             job.Target = target;
+            job.ZipPath = zipPath;
+            job.ZipBase = zipBase ?? "";
             job.AskOverwrite = AskOverwrite;
             jobTargetPane = targetPane;
             progress.Value = 0;
@@ -1101,6 +1308,7 @@ namespace DoShare
                 MessageBox.Show(this, "Bitte zuerst mit dem DOS-Rechner verbinden.", "DoShare");
                 return;
             }
+            if (pane.InZip) { ZipReadOnly(); return; }
             string name = InputDialog.Ask(this, "Neuer Ordner", "Name des neuen Ordners:", "Neuer Ordner");
             if (string.IsNullOrEmpty(name)) return;
             try { Directory.CreateDirectory(Path.Combine(pane.CurrentPath, name)); }
@@ -1110,12 +1318,14 @@ namespace DoShare
 
         void RenameSelected(FilePane pane)
         {
+            if (pane.InZip) { ZipReadOnly(); return; }
             if (pane.Lv.SelectedItems.Count == 1 && pane.Lv.SelectedItems[0].Tag != null)
                 pane.Lv.SelectedItems[0].BeginEdit();
         }
 
         void DeleteSelected(FilePane pane)
         {
+            if (pane.InZip) { ZipReadOnly(); return; }
             string[] p = pane.SelectedPaths();
             if (p.Length == 0) return;
             string what = p.Length == 1 ? "\"" + Path.GetFileName(p[0]) + "\"" : p.Length + " Elemente";
