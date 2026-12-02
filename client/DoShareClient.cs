@@ -21,7 +21,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("DoShare Client")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
 
 namespace DoShare
 {
@@ -146,6 +146,7 @@ namespace DoShare
         public string LocalPath = "";
         public bool UnmountOnExit = true;
         public int Rsize = 8, Wsize = 8;   // KB
+        public int Timeout = 10;           // Sekunden pro NFS-Anfrage
 
         static string FileName
         {
@@ -171,6 +172,7 @@ namespace DoShare
                     else if (k == "unmountonexit") s.UnmountOnExit = v == "1";
                     else if (k == "rsize") int.TryParse(v, out s.Rsize);
                     else if (k == "wsize") int.TryParse(v, out s.Wsize);
+                    else if (k == "timeout") int.TryParse(v, out s.Timeout);
                 }
             }
             catch (Exception) { }
@@ -184,7 +186,7 @@ namespace DoShare
                 File.WriteAllLines(FileName, new string[] {
                     "ip=" + Ip, "share=" + Share, "drive=" + Drive,
                     "local=" + LocalPath, "unmountonexit=" + (UnmountOnExit ? "1" : "0"),
-                    "rsize=" + Rsize, "wsize=" + Wsize });
+                    "rsize=" + Rsize, "wsize=" + Wsize, "timeout=" + Timeout });
             }
             catch (Exception) { }
         }
@@ -791,7 +793,7 @@ namespace DoShare
     {
         Settings settings;
         TextBox ipBox;
-        ComboBox shareBox, driveBox, rBox, wBox;
+        ComboBox shareBox, driveBox, rBox, wBox, toBox;
         Button listButton, connectButton;
         CheckBox unmountCheck;
         Label statusLabel;
@@ -809,7 +811,7 @@ namespace DoShare
         public MainForm()
         {
             settings = Settings.Load();
-            Text = "DoShare Client 1.2";
+            Text = "DoShare Client 1.3";
             Size = new Size(1000, 640);
             MinimumSize = new Size(700, 400);
             StartPosition = FormStartPosition.CenterScreen;
@@ -865,6 +867,17 @@ namespace DoShare
                 "Wird beim n\u00e4chsten Verbinden \u00fcbernommen.";
             tip.SetToolTip(rBox, t);
             tip.SetToolTip(wBox, t);
+            opts.Controls.Add(MakeLabel("Timeout (s):"));
+            toBox = new ComboBox();
+            toBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            toBox.Width = 48;
+            toBox.Margin = new Padding(2, 2, 6, 0);
+            toBox.Items.AddRange(new object[] { "2", "5", "10", "20", "30" });
+            int ti = toBox.Items.IndexOf(settings.Timeout.ToString());
+            toBox.SelectedIndex = ti >= 0 ? ti : 2;
+            tip.SetToolTip(toBox, "So lange wartet Windows auf eine Antwort des DOS-Rechners (3 Versuche).\n" +
+                "Bei Fehlern in tiefen oder grossen Ordnern erhoehen.");
+            opts.Controls.Add(toBox);
 
             connectButton = new Button();
             connectButton.Text = "Verbinden";
@@ -1153,8 +1166,9 @@ namespace DoShare
             SetStatus("Verbinde ...");
             Cursor = Cursors.WaitCursor;
             string output;
-            int rsize = int.Parse(rBox.Text), wsize = int.Parse(wBox.Text);
-            int rc = RunTool("mount.exe", "-o anon,nolock,rsize=" + rsize + ",wsize=" + wsize + " \\\\" + ip + "\\" + share + " " + drive, out output);
+            int rsize = int.Parse(rBox.Text), wsize = int.Parse(wBox.Text), tmo = int.Parse(toBox.Text);
+            int rc = RunTool("mount.exe", "-o anon,nolock,rsize=" + rsize + ",wsize=" + wsize +
+                ",timeout=" + tmo + ",retry=3 \\\\" + ip + "\\" + share + " " + drive, out output);
             Cursor = Cursors.Default;
             if (rc != 0 || !Directory.Exists(drive + "\\"))
             {
@@ -1169,6 +1183,7 @@ namespace DoShare
             settings.Drive = drive;
             settings.Rsize = rsize;
             settings.Wsize = wsize;
+            settings.Timeout = tmo;
             settings.Save();
             SetConnected(drive);
         }
@@ -1177,7 +1192,7 @@ namespace DoShare
         {
             mountedDrive = drive;
             connectButton.Text = "Trennen";
-            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = rBox.Enabled = wBox.Enabled = false;
+            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = rBox.Enabled = wBox.Enabled = toBox.Enabled = false;
             if (ipBox.Text.Length == 0) ipBox.Text = settings.Ip;
             if (shareBox.Text.Length == 0) shareBox.Text = settings.Share;
             remotePane.Title.Text = "DOS-Rechner  \\\\" + settings.Ip + "\\" + settings.Share + "  (" + drive + ")";
@@ -1194,7 +1209,7 @@ namespace DoShare
             Cursor = Cursors.Default;
             mountedDrive = "";
             connectButton.Text = "Verbinden";
-            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = rBox.Enabled = wBox.Enabled = true;
+            ipBox.Enabled = shareBox.Enabled = driveBox.Enabled = listButton.Enabled = rBox.Enabled = wBox.Enabled = toBox.Enabled = true;
             remotePane.Title.Text = "DOS-Rechner (nicht verbunden)";
             remotePane.Clear();
             FillDrives();

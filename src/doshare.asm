@@ -2564,9 +2564,8 @@ rd_common:
         mov di,dirpath
         call strcpy
         mov byte [rd_map],0
-        call map_open
+        call map_open           ; DOSHARE.LFN fuer die ganze Liste offen halten
         jc .nomap
-        call map_close
         mov byte [rd_map],1
 .nomap: popa
         mov dword [rd_n],0
@@ -2600,7 +2599,7 @@ rd_common:
         je .nol
         push si
         mov si,dta+1Eh
-        call lfn_find_short
+        call lfn_scan_short
         pop si
         jc .nol
         mov byte [rd_long],1
@@ -2681,6 +2680,7 @@ rd_common:
         int 21h
         jnc .ent
 .dosend:
+        call rd_closemap
         cmp ax,3
         jne .eof
         cmp byte [rd_cnt],0
@@ -2688,7 +2688,8 @@ rd_common:
         mov ax,2
         ret
 .eof:   mov byte [rd_eof],1
-.full:  cmp byte [rd_cnt],0
+.full:  call rd_closemap
+        cmp byte [rd_cnt],0
         jne .wr
         cmp byte [rd_eof],0
         jne .wr
@@ -3518,6 +3519,46 @@ lfn_find_short:
 .nf:    popa
         stc
         ret
+
+; wie lfn_find_short, aber DOSHARE.LFN ist schon offen (mh): nur zurueckspulen
+lfn_scan_short:
+        pusha
+        mov [fs_ptr],si
+        mov bx,[mh]
+        xor cx,cx
+        xor dx,dx
+        mov ax,4200h
+        int 21h
+        mov word [mpos],0
+        mov word [mlen],0
+.l:     call map_getline
+        jc .nf
+        call line_split
+        jc .l
+        push si
+        mov si,linebuf
+        mov di,[fs_ptr]
+        call stricmp
+        pop si
+        jne .l
+        mov di,longbuf
+        mov cx,255
+        call strncpy
+        popa
+        clc
+        ret
+.nf:    popa
+        stc
+        ret
+
+rd_closemap:
+        cmp byte [rd_map],0
+        je .r
+        pusha
+        call map_close
+        popa
+        mov byte [rd_map],0
+.r:     ret
 
 ; Zeile "namebuf|strbuf" an DOSHARE.LFN im dirpath anhaengen
 lfn_add:
