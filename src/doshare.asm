@@ -1,5 +1,10 @@
 ; =====================================================================
 ;  DOSHARE.COM  -  DoShare Phase 2: NFSv3-Server ueber UDP (Vordergrund)
+;  Copyright (C) 2026 struuunz
+;  Dieses Programm ist freie Software: Sie koennen es unter den Bedingungen der
+;  GNU General Public License Version 3 (oder spaeter) weitergeben und/oder
+;  veraendern. Es wird OHNE JEDE GEWAEHRLEISTUNG bereitgestellt.
+;  Siehe Datei LICENSE bzw. <https://www.gnu.org/licenses/>.
 ;  ---------------------------------------------------------------------
 ;  - Packet Driver suchen, DHCP (wie DSNET)
 ;  - SHARES.TXT aus dem Programmverzeichnis lesen (Name Pfad RO|RW)

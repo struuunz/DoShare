@@ -68,3 +68,12 @@ Kleines Programm für Windows 10/11 (benötigt nur das eingebaute .NET Framework
 - Einstellungen werden in `DoShareClient.ini` neben der EXE gespeichert.
 
 Selbst bauen: `client\BUILD.BAT` (nutzt den in Windows enthaltenen `csc.exe`). Bei jedem Push baut GitHub Actions die EXE automatisch neu und legt sie in `bin/` ab.
+
+## Lizenz
+Copyright (C) 2026 struuunz
+
+DoShare (DOS-Programme und Windows-Client) ist freie Software: Du kannst es unter den Bedingungen der
+**GNU General Public License Version 3** (oder, nach deiner Wahl, einer späteren Version), wie von der
+Free Software Foundation veröffentlicht, weitergeben und/oder verändern.
+Die Veröffentlichung erfolgt in der Hoffnung, dass es nützlich ist, aber **ohne jede Gewährleistung**.
+Den vollständigen Lizenztext findest du in der Datei [`LICENSE`](LICENSE).

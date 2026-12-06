@@ -1,3 +1,8 @@
+// DoShare Client
+// Copyright (C) 2026 struuunz
+// Dieses Programm ist freie Software unter der GNU General Public License
+// Version 3 (oder spaeter), OHNE JEDE GEWAEHRLEISTUNG. Siehe Datei LICENSE.
+//
 // DoShare Client - Windows-Gegenstueck zu DOSHARE.COM
 // Verbinden/Trennen per NFS-Client (mount/umount), Zwei-Fenster-Ansicht,
 // Kopieren per Drag & Drop mit eigener, schneller Kopierroutine, ZIP-Archive lesen.

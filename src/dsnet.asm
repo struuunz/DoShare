@@ -1,5 +1,10 @@
 ; =====================================================================
 ;  DSNET.COM  -  DoShare Phase 1: Netzwerktest
+;  Copyright (C) 2026 struuunz
+;  Dieses Programm ist freie Software: Sie koennen es unter den Bedingungen der
+;  GNU General Public License Version 3 (oder spaeter) weitergeben und/oder
+;  veraendern. Es wird OHNE JEDE GEWAEHRLEISTUNG bereitgestellt.
+;  Siehe Datei LICENSE bzw. <https://www.gnu.org/licenses/>.
 ;  ---------------------------------------------------------------------
 ;  - sucht einen Packet Driver (INT 60h..80h oder /I=xx)
 ;  - meldet sich fuer IPv4 (0800h) und ARP (0806h) an
